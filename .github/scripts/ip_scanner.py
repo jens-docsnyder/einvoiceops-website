@@ -17,6 +17,11 @@ Language rules added 2026-10-21: each line is tested in three forms, the raw lin
 line and a folded line (accents removed, look-alike Cyrillic and Greek letters and dash forms
 mapped to plain ones), so a decomposed umlaut, a soft hyphen or a look-alike letter cannot carry a
 German, French or Polish term past a rule. A hit is reported once, at the original file and line.
+
+Ignored files added 2026-10-22: run at the root of a git checkout, the scanner does not read files
+that git reports as ignored and untracked (local-only folders that can never be pushed). A tracked
+file is always read, whatever .gitignore says. Without git, outside a checkout, or when the git call
+fails, everything is read as before.
 """
 
 import argparse
@@ -263,6 +268,31 @@ def path_is_harmless_locally(rel, repo_root):
     return ignored is not None and ignored.returncode == 0
 
 
+def ignored_untracked_paths():
+    """The files and folders git itself reports as ignored and untracked, as (files, folders).
+
+    Such a path cannot be committed or pushed without first being added, and an added file is
+    tracked and leaves this list, so its content is never published from here. The list is asked
+    of git, never worked out from .gitignore by this script. Used only when the scanner runs at
+    the root of a git checkout; outside one (the CI export, a scratch copy), or when git is missing
+    or the call fails, the lists are empty and everything is scanned. A CI checkout holds no
+    ignored files, so what CI scans is unchanged."""
+    if not _is_repo_root():
+        return set(), set()
+    res = _git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+    if res is None or res.returncode != 0:
+        return set(), set()
+    files, folders = set(), set()
+    for entry in res.stdout.split("\0"):
+        if not entry:
+            continue
+        if entry.endswith("/"):
+            folders.add(entry.rstrip("/"))
+        else:
+            files.add(entry)
+    return files, folders
+
+
 def scan(config, list_hits=False):
     rules = config.get("rules", [])
     exceptions = config.get("exceptions", [])
@@ -272,6 +302,7 @@ def scan(config, list_hits=False):
     findings = []
     repo_root = _is_repo_root() if path_rules else False
     reported_dirs = set()
+    ignored_files, ignored_dirs = ignored_untracked_paths()
 
     def record(severity, rel, line_num, rule_id, description, shown=""):
         nonlocal violations
@@ -304,11 +335,13 @@ def scan(config, list_hits=False):
                 dirs[:] = [d for d in dirs if d not in EXCLUDED_ROOT_DIRS]
             for d in sorted(dirs):  # symlinked folders are listed here though os.walk does not enter them
                 check_path(rel_path(os.path.join(root, d)), True)
+            # A folder git reports as ignored and untracked is not entered (path rules ran above).
+            dirs[:] = [d for d in dirs if rel_path(os.path.join(root, d)) not in ignored_dirs]
             for filename in files:
                 filepath = os.path.join(root, filename)
                 rel = rel_path(filepath)
                 check_path(rel, False)  # path rules apply even to a path whose content is not scanned
-                if rel in EXCLUDED_PATHS:
+                if rel in EXCLUDED_PATHS or rel in ignored_files:
                     continue
                 _, ext = os.path.splitext(filename)
                 if ext.lower() in BINARY_EXTENSIONS:

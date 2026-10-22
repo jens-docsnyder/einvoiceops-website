@@ -57,7 +57,10 @@ A full run:
   full-width row inside the screen with tappable links, every language link takes keyboard focus, and the columns match the
   English page.
 - `ip-gate.test.mjs`: every banned term in every language, planted in a scratch copy, is stopped by the content scanner;
-  the owner name is stopped outside the contact pages; a clean tree passes. `IP_GATE_WEAKEN=<rule id>` blanks one rule in
-  the scratch copy and the test must then fail.
+  the owner name is stopped outside the contact pages; a clean tree passes. In a scratch git repository, a file git ignores
+  and does not track is skipped, while an untracked file git does not ignore, a tracked file inside an ignored folder, and a
+  tracked file under a `.gitignore` of `*` or `src/` still fail; without git, with git failing, or outside a checkout the
+  ignored folder is scanned and fails. `IP_GATE_WEAKEN=<rule id>` blanks one rule in the scratch copy and the test must then
+  fail.
 
 `_lib/` holds the shared helpers and `fixtures/` the test registry and the parity fixtures.

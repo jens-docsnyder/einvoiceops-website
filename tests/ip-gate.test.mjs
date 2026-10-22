@@ -172,8 +172,8 @@ function write(dir, rel, text) {
   fs.writeFileSync(f, text);
 }
 
-async function exec(cmd, args, cwd) {
-  const env = { ...process.env };
+async function exec(cmd, args, cwd, extraEnv = {}) {
+  const env = { ...process.env, ...extraEnv };
   delete env.IP_GATE_PRIVATE_PATTERNS;
   try {
     const r = await run(cmd, args, { cwd, env, maxBuffer: 1 << 26 });
@@ -270,6 +270,85 @@ test('a clean tree exits 0', async () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /IP gate: CLEAN/);
   counts.ran += 1;
+});
+
+// ---- files git ignores ----
+// In a git checkout the scanner skips files git reports as ignored and untracked, and nothing else.
+// The scratch trees here are git repositories with files added to the index (tracked), never committed.
+const noGit = spawnSync('git', ['--version']).status === 0 ? false : 'git not found';
+const PY_ABS = noYaml ? PY : spawnSync(PY, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+const BANNED = `export const x = '${t('Vi~gil')}';\n`;
+const git = (dir, ...args) => {
+  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+};
+function makeGitTree(name, ignore = 'evidence/\n') {
+  const dir = makeTree(name);
+  write(dir, '.gitignore', ignore);
+  git(dir, 'init', '-q', '.');
+  git(dir, 'add', '-A');
+  return dir;
+}
+const hitIn = (out, prefix) => hitsOf(out).some((h) => h.file.startsWith(prefix) && h.rule === 'IP-A01');
+
+test('a banned term in a folder git ignores is skipped in a checkout', { skip: noGit }, async () => {
+  const dir = makeGitTree('ignored');
+  write(dir, 'evidence/notes.jsonl', BANNED);
+  const r = await scan(dir);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(!hitIn(r.out, 'evidence/'), r.out);
+  counts.ran += 1;
+});
+
+test('a banned term in an untracked file that git does not ignore still fails', { skip: noGit }, async () => {
+  const dir = makeGitTree('untracked');
+  write(dir, 'evidence/notes.jsonl', BANNED);
+  write(dir, 'src/new-page.ts', BANNED);
+  const r = await scan(dir);
+  assert.equal(r.code, 1, r.out);
+  assert.ok(hitIn(r.out, 'src/new-page.ts'), r.out);
+  counts.ran += 1;
+});
+
+test('a tracked file inside an ignored folder is still scanned', { skip: noGit }, async () => {
+  const dir = makeGitTree('forced');
+  write(dir, 'evidence/forced.ts', BANNED);
+  git(dir, 'add', '-f', 'evidence/forced.ts');
+  write(dir, 'evidence/other.jsonl', BANNED);
+  const r = await scan(dir);
+  assert.equal(r.code, 1, r.out);
+  assert.ok(hitIn(r.out, 'evidence/forced.ts'), r.out);
+  assert.ok(!hitIn(r.out, 'evidence/other.jsonl'), r.out);
+  counts.ran += 1;
+});
+
+test('ignoring everything does not let a tracked file through', { skip: noGit }, async () => {
+  for (const ignore of ['*\n', 'src/\n']) {
+    const dir = makeGitTree(`ignore-all-${ignore.trim().replace(/\W/g, '_')}`, '');
+    write(dir, 'src/page.ts', BANNED);
+    git(dir, 'add', '-A');
+    write(dir, '.gitignore', ignore);
+    const r = await scan(dir);
+    assert.equal(r.code, 1, `with .gitignore ${JSON.stringify(ignore)}: ${r.out}`);
+    assert.ok(hitIn(r.out, 'src/page.ts'), r.out);
+  }
+  counts.ran += 2;
+});
+
+test('without git, or outside a checkout, an ignored folder is scanned and fails', { skip: noGit }, async () => {
+  const dir = makeGitTree('no-git');
+  write(dir, 'evidence/notes.jsonl', BANNED);
+  const noPath = await exec(PY_ABS, ['.github/scripts/ip_scanner.py', '--list'], dir, { PATH: '/nonexistent' });
+  assert.equal(noPath.code, 1, noPath.out);
+  assert.ok(hitIn(noPath.out, 'evidence/'), noPath.out);
+  const broken = await exec(PY, ['.github/scripts/ip_scanner.py', '--list'], dir, { GIT_DIR: path.join(dir, 'no-such-git-dir') });
+  assert.equal(broken.code, 1, broken.out);
+  assert.ok(hitIn(broken.out, 'evidence/'), broken.out);
+  fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
+  const outside = await scan(dir);
+  assert.equal(outside.code, 1, outside.out);
+  assert.ok(hitIn(outside.out, 'evidence/'), outside.out);
+  counts.ran += 3;
 });
 
 // ---- the owner's name ----
