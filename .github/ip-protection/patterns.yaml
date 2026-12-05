@@ -1,0 +1,52 @@
+# einvoiceops website gate: public rule file
+#
+# The full rule set is kept outside this repository and loaded privately: in CI from a
+# repository secret, on a working machine through the scanner's --private option.
+# This file holds only neutral checks that every public repository should have.
+#
+# Severity:
+#   critical -> exit 1, blocks deploy
+#   high     -> exit 1, blocks deploy
+#   medium   -> warning only
+
+rules:
+
+  - id: PUB-01
+    category: S
+    severity: critical
+    type: regex
+    pattern: '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+    case_sensitive: true
+    description: "Private key material. Never commit keys."
+
+  - id: PUB-02
+    category: S
+    severity: critical
+    type: regex
+    pattern: '\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b'
+    case_sensitive: true
+    description: "GitHub token. Never commit credentials."
+
+  - id: PUB-03
+    category: S
+    severity: critical
+    type: regex
+    pattern: '\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{32,}|xox[abpr]-[A-Za-z0-9-]{10,})\b'
+    case_sensitive: true
+    description: "Cloud or service API key. Never commit credentials."
+
+  - id: PUB-04
+    category: S
+    severity: high
+    type: regex
+    pattern: '(?:/Users/[A-Za-z0-9._-]+/|/home/[a-z0-9._-]+/|[A-Za-z]:\\Users\\)'
+    description: "Local machine path. Use a path relative to the repository."
+
+path_rules:
+
+  - id: PUB-P01
+    severity: critical
+    regex: '(?:^|/)\.env(?:\.[a-z]+)?$'
+    description: "Environment file. Keep it out of the repository."
+
+exceptions: []
