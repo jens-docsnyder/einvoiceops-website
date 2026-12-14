@@ -2,9 +2,9 @@
   "country": "FR",
   "total": 33,
   "since": "2024-01-01",
-  "checked_on": "2026-12-07",
+  "checked_on": "2026-12-14",
   "sources_named": 36,
-  "sources_weekly": 29,
+  "sources_weekly": 25,
   "functions": [
     {
       "name": "Outbound invoicing",
